@@ -1,0 +1,60 @@
+name: Pre-production evaluation gate
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ["agent.yaml", "prompts/**", "data/**", "eval-config.yaml", "preprod_gate.py"]
+  workflow_dispatch:            # run by hand from the Actions tab
+
+permissions:
+  id-token: write               # sign in to Azure with OIDC, no stored password
+  contents: read
+  pull-requests: write          # post the result as a PR comment
+
+concurrency:
+  group: preprod-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0        # the gate reads production from origin/main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Sign in to Azure (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+
+      - name: Replay, score, compare, gate
+        env:
+          FOUNDRY_PROJECT_ENDPOINT: ${{ secrets.FOUNDRY_PROJECT_ENDPOINT }}
+        run: >
+          python preprod_gate.py
+          --baseline-ref origin/main
+          --title "Pre-prod gate ${{ github.event_name == 'pull_request' && format('PR #{0}', github.event.pull_request.number) || github.ref_name }}"
+
+      - name: Comment on the pull request
+        if: always() && github.event_name == 'pull_request' && hashFiles('results/summary.md') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr comment ${{ github.event.pull_request.number }} --body-file results/summary.md
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: preprod-results
+          path: results/

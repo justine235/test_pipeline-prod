@@ -1,0 +1,6 @@
+azure-ai-projects>=2.2.0,<3.0
+azure-identity>=1.17.0
+openai>=1.60
+pandas
+pyyaml
+python-dotenv

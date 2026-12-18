@@ -1,0 +1,16 @@
+# One evaluation config for every pull request: dataset, evaluators, targets, judge, baseline.
+dataset: data/golden.jsonl        # golden set (expert answers + must_mention checks)
+context: data/refund-policy.md    # grounding document given to the agent and to the judge
+judge: gpt-5.2                    # deployment name of the judge model
+baseline_ref: origin/main         # production = the agent on this git ref
+
+# Gate rules
+max_drop_points: 10               # block if an evaluator drops more than this vs production.
+                                  # 10 rows: one row = 10 points. With 100+ rows, use 2.
+
+evaluators:                       # name: target pass rate
+  groundedness: 0.90              # LLM judge: supported by the policy
+  relevance: 0.90                 # LLM judge: answers the question
+  response_completeness: 0.80     # LLM judge: covers the expert answer
+  similarity: 0.80                # LLM judge: same meaning as the expert answer
+  expert_checks: 1.00             # code: every must_mention term is in the answer

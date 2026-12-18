@@ -1,0 +1,5 @@
+# The agent under test. Production = this file on the main branch.
+# A pull request that changes this file or the prompt is the "candidate".
+name: contoso-refund-assistant
+deployment: gpt-5.4-mini          # model deployment name in your Foundry project
+prompt: prompts/agent.md          # system prompt; {context} is replaced by the policy
