@@ -23,20 +23,26 @@ PR changes prompt / model / data
 
 ## Step-by-step setup
 
-### 1. Put the folder in a GitHub repository
+### 1. Get your GitHub owner ID and repository ID
 
-The contents of this folder must be at the **root** of the repository (GitHub only reads workflows from `.github/workflows` at the root).
+This project is already installed at the root of [`justine235/test_pipeline-prod`](https://github.com/justine235/test_pipeline-prod), on `main`.
+GitHub reads the evaluation workflow from `.github/workflows` at the repository root.
+
+| Setting | Value |
+|---|---|
+| GitHub owner | `justine235` (personal account, not an organisation) |
+| Owner ID | `41502533` |
+| Repository | `test_pipeline-prod` |
+| Repository ID | `1501739142` |
+
+To look up these IDs with the GitHub CLI:
 
 ```bash
-cd eval-workshop-preprod
-git init -b main
-git add .
-git commit -m "Pre-production evaluation gate"
-git remote add origin https://github.com/<you>/<repo>.git
-git push -u origin main
+gh api users/justine235 --jq '.id'
+gh api repos/justine235/test_pipeline-prod --jq '.id'
 ```
 
-### 2. Let GitHub sign in to Azure without a password (OIDC)
+### 2. Create the Azure identity for GitHub (OIDC, no password)
 
 In the Azure portal:
 
@@ -44,14 +50,33 @@ In the Azure portal:
 2. Copy the **Application (client) ID** and the **Directory (tenant) ID**.
 3. **Certificates & secrets → Federated credentials → Add credential.**
    - Scenario: **GitHub Actions deploying Azure resources**
-   - Organization: your GitHub user or org · Repository: your repo
+   - Organization: `justine235` · Repository: `test_pipeline-prod`
    - Entity type: **Pull request** · Name: `pull-requests`
 4. Add a second credential, the same way, with Entity type **Branch** and branch `main` (for manual runs from the Actions tab).
 
-### 3. Give the app access to the Foundry project
+This repository uses **immutable OIDC subjects**, which include the owner and repository IDs.
+The expected pull request subject format is:
+
+```text
+repo:<owner>@<owner_id>/<repo>@<repo_id>:pull_request
+```
+
+Set the two federated credentials to these exact subjects:
+
+| Credential | Subject |
+|---|---|
+| Pull request | `repo:justine235@41502533/test_pipeline-prod@1501739142:pull_request` |
+| Branch `main` | `repo:justine235@41502533/test_pipeline-prod@1501739142:ref:refs/heads/main` |
+
+Use issuer `https://token.actions.githubusercontent.com` and audience `api://AzureADTokenExchange`.
+If the GitHub scenario generates a subject without the IDs, edit it to match the value above.
+If that form does not allow editing the subject, use the **Other issuer** scenario to enter the issuer, subject and audience explicitly.
+Do not create a client secret: the workflow signs in through OIDC.
+
+### 3. Give the identity access to Foundry
 
 On your **Foundry resource → Access control (IAM) → Add role assignment**:
-role **Azure AI User** (called **Foundry User** in newer portals) → Members: the `github-preprod-eval` app → Review + assign.
+role **Foundry User** (formerly **Azure AI User**) → Members: the `github-preprod-eval` app → **Review + assign**.
 Role assignments can take a few minutes to apply.
 
 ### 4. Add three repository secrets
@@ -71,7 +96,16 @@ GitHub repo → **Settings → Secrets and variables → Actions → New reposit
 
 The gate stops early and lists the deployed models if a name is wrong.
 
-### 6. (Optional) Try it on your machine first
+### 6. Smoke test the production baseline
+
+Go to **Actions → Pre-production evaluation gate → Run workflow**, select branch `main`, then run it.
+
+Expected result: a green `gate` job and **PASSED** in the run **Summary**, with **Production = Candidate** on every evaluator.
+This is your production baseline: both sides use the same agent on `main`.
+If an evaluator is below its target on both sides, the gate reports an existing-gap warning rather than a regression.
+The workflow also keeps the reports in the `preprod-results` artifact.
+
+### Optional: try it on your machine first
 
 ```bash
 python -m venv .venv
@@ -128,7 +162,7 @@ If the PR only changes data or config, both sides are the same agent: the gate r
 
 | Error | Fix |
 |---|---|
-| `AADSTS700213` / `AADSTS70021` "no matching federated identity" | The federated credential doesn't match: check org, repo and entity type (Pull request, or Branch `main` for manual runs) |
+| `AADSTS700213` / `AADSTS70021` "no matching federated identity" | Check the issuer, audience and exact subject from step 2, including both numeric IDs. Use the pull request subject for PRs and the branch `main` subject for manual runs |
 | `PermissionDenied` / 401 / 403 on Foundry | Role missing on the Foundry resource (step 3), or not applied yet: wait a few minutes |
 | `Not deployed in this project` | Fix `deployment` in `agent.yaml` or `judge` in `eval-config.yaml` |
 | `Cannot read agent.yaml on 'origin/main'` | Push `main` first. Locally, use `--baseline-ref main` |
